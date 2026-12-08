@@ -3,19 +3,19 @@
 // how much traffic and how many civilians roam, and how many high-poly cars load.
 export const PRESETS = {
   ultra: {
-    label: 'מקסימלית', pixel: 2.0, shadows: 4096, bloom: true, grade: true,
+    label: 'מקסימלית', pixel: 2.0, shadows: 4096, bloom: true, grade: true, ao: true,
     fog: 0.0024, far: 1800, rain: 1.0, traffic: 9, peds: 13, aniso: 8, ferraris: 3,
   },
   high: {
-    label: 'גבוהה', pixel: 1.5, shadows: 2048, bloom: true, grade: true,
+    label: 'גבוהה', pixel: 1.5, shadows: 2048, bloom: true, grade: true, ao: true,
     fog: 0.0032, far: 1500, rain: 0.8, traffic: 6, peds: 9, aniso: 8, ferraris: 2,
   },
   medium: {
-    label: 'בינונית', pixel: 1.0, shadows: 1024, bloom: true, grade: true,
+    label: 'בינונית', pixel: 1.0, shadows: 1024, bloom: true, grade: true, ao: false,
     fog: 0.0040, far: 1100, rain: 0.5, traffic: 4, peds: 6, aniso: 4, ferraris: 1,
   },
   low: {
-    label: 'נמוכה', pixel: 0.7, shadows: 0, bloom: false, grade: false,
+    label: 'נמוכה', pixel: 0.7, shadows: 0, bloom: false, grade: false, ao: false,
     fog: 0.0058, far: 700, rain: 0.22, traffic: 3, peds: 3, aniso: 1, ferraris: 0,
   },
 };

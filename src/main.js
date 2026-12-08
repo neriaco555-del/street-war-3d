@@ -3,6 +3,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 import { World } from './world.js';
 import { FX } from './fx.js';
@@ -139,7 +141,22 @@ function buildEnvMap(renderer) {
   tex.dispose();
   return env;
 }
+let hdriReady = false;
 scene.environment = buildEnvMap(renderer);
+
+// Real HDRI probe (Poly Haven, CC0): sharp reflections and honest fill light.
+new RGBELoader().load('./assets/hdri/potsdamer_platz_1k.hdr', (hdr) => {
+  hdr.mapping = THREE.EquirectangularReflectionMapping;
+  const pm = new THREE.PMREMGenerator(renderer);
+  const env = pm.fromEquirectangular(hdr).texture;
+  pm.dispose();
+  hdr.dispose();
+  scene.environment = env;
+  hdriReady = true;
+  window.__hdri = true;
+  // settings may not exist yet when the probe lands during boot
+  try { applyQuality(settings.quality); } catch (e) { /* applied on start */ }
+}, undefined, () => { window.__hdri = false; });
 
 const fill = new THREE.DirectionalLight(0x6a8fc9, 0.55);
 fill.position.set(60, 40, -70);
@@ -159,6 +176,11 @@ const composer = new EffectComposer(renderer, rt);
 composer.setPixelRatio(LOW_FX ? 0.6 : Math.min(window.devicePixelRatio, 1.5));
 composer.setSize(window.innerWidth, window.innerHeight);
 composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+gtao.output = GTAOPass.OUTPUT.Default;
+gtao.blendIntensity = 1.0;
+gtao.updateGtaoMaterial({ radius: 0.42, distanceExponent: 1.6, thickness: 1.0, scale: 1.0, samples: 16, distanceFallOff: 1.0, screenSpaceRadius: false });
+composer.addPass(gtao);
 const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.48, 0.72, 0.66);
 if (!LOW_FX) composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -420,6 +442,7 @@ function applyQuality(q) {
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   }
   bloom.enabled = p.bloom;
+  gtao.enabled = !!p.ao;
 
   if (scene.fog) scene.fog.density = p.fog;
   camera.far = p.far;
@@ -438,6 +461,12 @@ function applyQuality(q) {
     for (const m of mats) {
       if (!m || seen.has(m)) continue;
       seen.add(m);
+      if (hdriReady && m.envMapIntensity !== undefined && !m.userData.hdriScaled) {
+        // the scanned probe is far brighter than the procedural one; keep the night mood
+        m.envMapIntensity *= 0.3;
+        m.userData.hdriScaled = true;
+        m.needsUpdate = true;
+      }
       for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) {
         const t = m[key];
         if (t && t.anisotropy !== aniso) { t.anisotropy = aniso; t.needsUpdate = true; }
@@ -549,6 +578,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(w, h);
   composer.setSize(w, h);
   bloom.setSize(w, h);
+  gtao.setSize(w, h);
   applyQuality(settings.quality);
 });
 
