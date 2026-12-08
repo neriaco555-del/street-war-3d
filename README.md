@@ -86,3 +86,9 @@ src/audio.js        סינתזת שמע ב-WebAudio (ירי, פיצוצים, מ�
 
 המשחק רץ ב-60fps על GPU רגיל. אם המחשב חלש, אפשר להוסיף `?lowfx=1` לכתובת — מכבה bloom
 וצללים ומוריד רזולוציה. `?autostart=1` מדלג על מסך הפתיחה (שימושי לבדיקות אוטומטיות).
+
+## Play online
+
+https://neriaco555-del.github.io/street-war-3d/
+
+To publish your changes: `./deploy.sh "what changed"`
