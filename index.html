@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>מלחמת הרחובות — 3D</title>
+<script>
+  window.__errs = [];
+  addEventListener('error', (e) => window.__errs.push('err: ' + (e.message || e.error) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno));
+  addEventListener('unhandledrejection', (e) => window.__errs.push('rej: ' + ((e.reason && (e.reason.stack || e.reason.message)) || e.reason)));
+</script>
+<style>
+  :root{
+    --accent:#ff7a2f; --accent2:#ffb066; --cyan:#54d6ff; --danger:#ff3b46;
+    --panel: linear-gradient(180deg, rgba(14,18,26,.86), rgba(7,9,13,.78));
+    --stroke: rgba(255,255,255,.11);
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ height:100%; overflow:hidden; background:#05070b; color:#e8eef6;
+    font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; -webkit-font-smoothing:antialiased; }
+  #app{ position:fixed; inset:0; }
+  canvas#gl{ position:absolute; inset:0; width:100%; height:100%; display:block; }
+  body.playing, body.playing canvas#gl{ cursor:none; }
+
+  /* ---------- HUD ---------- */
+  .hud{ position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .4s ease; }
+  .hud.on{ opacity:1; }
+  .panel{ background:var(--panel); border:1px solid var(--stroke); border-radius:16px;
+    box-shadow:0 14px 40px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
+    backdrop-filter: blur(8px); }
+
+  #vignette{ position:absolute; inset:0; pointer-events:none;
+    background: radial-gradient(ellipse at center, transparent 42%, rgba(255,20,30,.55) 100%);
+    opacity:0; transition:opacity .18s ease; }
+  #vignette.low{ animation:pulse 1.5s ease-in-out infinite; }
+  @keyframes pulse{ 0%,100%{opacity:.25} 50%{opacity:.6} }
+
+  /* top-left: health / armor */
+  .stats{ position:absolute; top:22px; right:22px; display:flex; flex-direction:column; gap:9px;
+    padding:14px 16px 15px; width:290px; }
+  .row{ display:flex; align-items:center; gap:10px; }
+  .row .ico{ width:16px; text-align:center; font-size:13px; opacity:.85; filter:drop-shadow(0 0 6px currentColor); }
+  .row .ico.hp{ color:#ff5a63 } .row .ico.ap{ color:#54d6ff }
+  .bar{ position:relative; flex:1; height:12px; border-radius:3px; background:rgba(255,255,255,.07);
+    overflow:hidden; transform: skewX(-18deg); border:1px solid rgba(255,255,255,.07); }
+  .bar i{ position:absolute; inset:0; width:100%; transform-origin:right center; transition:width .12s linear; }
+  #healthFill{ background:linear-gradient(90deg,#ff2d3d,#ff7a4a 70%,#ffb066); box-shadow:0 0 14px rgba(255,70,60,.65); }
+  #armorFill{ background:linear-gradient(90deg,#1b7fa8,#54d6ff); box-shadow:0 0 14px rgba(84,214,255,.5); }
+  .row .val{ font-family:var(--mono); font-size:13px; font-weight:700; min-width:32px; text-align:left;
+    letter-spacing:.5px; color:#dfe9f5; }
+
+  .stars{ display:flex; gap:5px; direction:ltr; margin-top:1px; font-size:17px; line-height:1; }
+  .stars i{ color:rgba(255,255,255,.13); transition:color .2s, text-shadow .2s; font-style:normal }
+  .stars i.on{ color:#ffc23c; text-shadow:0 0 12px rgba(255,190,60,.85) }
+  .stars.active i.on{ animation:starflash 1.4s ease-in-out infinite }
+  @keyframes starflash{ 50%{ color:#fff3c4; text-shadow:0 0 18px rgba(255,220,120,1) } }
+
+  /* name / credit line */
+  .tagline{ position:absolute; top:22px; left:24px; display:flex; align-items:center; gap:10px;
+    font-size:11px; letter-spacing:2.5px; text-transform:uppercase; color:rgba(255,255,255,.42); }
+  .tagline b{ color:var(--accent); font-weight:800; letter-spacing:2px; }
+
+  /* minimap */
+  .topright{ position:absolute; top:22px; left:24px; width:216px; padding:10px 10px 8px; }
+  #minimap{ display:block; width:196px; height:196px; border-radius:50%;
+    box-shadow: inset 0 0 30px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.08); }
+  .maprow{ display:flex; justify-content:space-between; align-items:center; padding:8px 4px 2px;
+    font-size:12px; font-family:var(--mono); letter-spacing:.5px; }
+  .maprow .w{ color:var(--accent); font-weight:800; }
+  .maprow .e{ color:#ff8b95; }
+
+  /* ammo */
+  .ammo{ position:absolute; bottom:26px; transform:none; left:26px; text-align:left; }
+  .ammo .wname{ font-size:12px; letter-spacing:2px; color:rgba(255,255,255,.55); text-transform:uppercase;
+    margin-bottom:2px; }
+  .ammo .num{ font-family:var(--mono); font-weight:800; font-size:44px; line-height:.95; letter-spacing:-1px;
+    text-shadow:0 4px 20px rgba(0,0,0,.85); }
+  .ammo .num .mag{ color:#fff }
+  .ammo .num .sep{ color:rgba(255,255,255,.22); margin:0 6px; font-size:28px }
+  .ammo .num .res{ color:rgba(255,255,255,.44); font-size:24px }
+  .ammo .num.warn .mag{ color:#ff5460 }
+
+  /* weapon bar */
+  #weaponBar{ position:absolute; bottom:22px; left:50%; transform:translateX(-50%);
+    display:flex; gap:6px; padding:7px; }
+  .wslot{ display:flex; flex-direction:column; align-items:center; gap:2px; width:56px; padding:6px 2px 5px;
+    border-radius:10px; border:1px solid transparent; opacity:.42; transition:.15s; }
+  .wslot .k{ font-family:var(--mono); font-size:10px; color:rgba(255,255,255,.5) }
+  .wslot .n{ font-size:9.5px; letter-spacing:.2px; white-space:nowrap }
+  .wslot.on{ opacity:1; background:rgba(255,122,47,.14); border-color:rgba(255,122,47,.55);
+    box-shadow:0 0 22px rgba(255,122,47,.22) inset; }
+
+  /* crosshair */
+  #crosshair{ position:absolute; left:50%; top:50%; width:44px; height:44px; margin:-22px 0 0 -22px;
+    --gap:8px; --len:9px; }
+  #crosshair b{ position:absolute; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.9); border-radius:1px;
+    transition:opacity .1s; }
+  #crosshair .u{ width:2px; height:var(--len); left:21px; top:calc(22px - var(--gap) - var(--len)); }
+  #crosshair .d{ width:2px; height:var(--len); left:21px; bottom:calc(22px - var(--gap) - var(--len)); }
+  #crosshair .r{ height:2px; width:var(--len); top:21px; left:calc(22px - var(--gap) - var(--len)); }
+  #crosshair .l{ height:2px; width:var(--len); top:21px; right:calc(22px - var(--gap) - var(--len)); }
+  #crosshair .dot{ width:3px; height:3px; left:20.5px; top:20.5px; border-radius:50%; background:var(--accent);
+    box-shadow:0 0 8px var(--accent); }
+  #hitmarker{ position:absolute; left:50%; top:50%; width:26px; height:26px; margin:-13px 0 0 -13px; opacity:0;
+    transition:opacity .08s; }
+  #hitmarker::before,#hitmarker::after{ content:""; position:absolute; left:11px; top:0; width:3px; height:26px;
+    background:#fff; border-radius:2px; box-shadow:0 0 6px #fff; }
+  #hitmarker::before{ transform:rotate(45deg) } #hitmarker::after{ transform:rotate(-45deg) }
+  #hitmarker.head::before,#hitmarker.head::after{ background:#ff4d55; box-shadow:0 0 8px #ff4d55 }
+
+  /* killfeed */
+  #killfeed{ position:absolute; top:288px; left:26px; display:flex; flex-direction:column; gap:6px;
+    align-items:flex-start; width:300px; }
+  .kf{ font-size:12.5px; padding:6px 11px; border-radius:8px; background:rgba(8,10,14,.75);
+    border-right:3px solid var(--accent); animation:slidein .25s ease both; letter-spacing:.3px; }
+  .kf span{ color:var(--accent); font-weight:700 }
+  .kf.head{ border-right-color:#ff4d55 } .kf.head span{ color:#ff4d55 }
+  @keyframes slidein{ from{ transform:translateX(-18px); opacity:0 } }
+
+  /* prompt */
+  #prompt{ position:absolute; left:50%; top:60%; transform:translateX(-50%); padding:9px 18px;
+    border-radius:10px; background:rgba(8,10,14,.82); border:1px solid var(--stroke); font-size:13.5px;
+    letter-spacing:.4px; opacity:0; transition:.18s; white-space:nowrap; }
+  #prompt.on{ opacity:1 }
+  #prompt kbd{ display:inline-block; background:var(--accent); color:#120a05; font-family:var(--mono);
+    font-weight:800; border-radius:5px; padding:1px 6px; margin:0 3px; }
+
+  /* vehicle hud */
+  #vehHud{ position:absolute; bottom:26px; right:26px; width:250px; padding:13px 15px; display:none; }
+  #vehHud.on{ display:block }
+  #vehHud .vn{ font-size:12px; letter-spacing:2px; text-transform:uppercase; color:rgba(255,255,255,.6); margin-bottom:8px }
+  .vbar{ height:9px; border-radius:3px; background:rgba(255,255,255,.08); overflow:hidden; transform:skewX(-18deg); }
+  .vbar i{ display:block; height:100%; width:100%; background:linear-gradient(90deg,#3ad07a,#b6ff6a); }
+  .spd{ font-family:var(--mono); font-size:30px; font-weight:800; margin-top:8px; letter-spacing:-1px; }
+  .spd small{ font-size:11px; color:rgba(255,255,255,.45); letter-spacing:2px; margin-right:6px }
+
+  /* objective banner */
+  #banner{ position:absolute; left:50%; top:15%; transform:translate(-50%,-14px); text-align:center;
+    opacity:0; transition:.35s; }
+  #banner.on{ opacity:1; transform:translate(-50%,0) }
+  #banner .b1{ font-size:12px; letter-spacing:5px; color:var(--accent); text-transform:uppercase }
+  #banner .b2{ font-size:30px; font-weight:800; letter-spacing:-.5px; text-shadow:0 6px 30px rgba(0,0,0,.8) }
+
+  /* ---------- overlays ---------- */
+  .overlay{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at 50% 30%, rgba(18,24,34,.72), rgba(3,5,8,.94) 70%);
+    backdrop-filter: blur(9px); z-index:20; transition:opacity .35s; }
+  .overlay.hide{ opacity:0; pointer-events:none; }
+  .card{ width:min(980px, 92vw); padding:44px 52px 40px; border-radius:24px; background:var(--panel);
+    border:1px solid var(--stroke); box-shadow:0 40px 120px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.07); }
+  h1{ font-size:clamp(38px, 6vw, 68px); font-weight:900; letter-spacing:-2px; line-height:.95;
+    background:linear-gradient(100deg,#fff 10%, #ffb066 55%, var(--accent) 90%);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    filter:drop-shadow(0 8px 40px rgba(255,122,47,.25)); }
+  .sub{ margin-top:10px; font-size:15px; color:rgba(255,255,255,.62); letter-spacing:.3px; line-height:1.6 }
+  .cols{ display:grid; grid-template-columns:1.15fr .85fr; gap:34px; margin-top:30px }
+  .keys{ display:grid; grid-template-columns:auto 1fr; gap:8px 14px; font-size:13.5px; align-content:start }
+  .keys kbd{ font-family:var(--mono); font-size:11px; font-weight:700; background:rgba(255,255,255,.08);
+    border:1px solid rgba(255,255,255,.14); border-bottom-width:2px; border-radius:6px; padding:3px 8px;
+    text-align:center; color:#fff; white-space:nowrap }
+  .keys span{ color:rgba(255,255,255,.66); padding-top:2px }
+  .features{ display:flex; flex-direction:column; gap:11px; font-size:13.5px; color:rgba(255,255,255,.7) }
+  .features div{ display:flex; gap:10px; align-items:flex-start }
+  .features b{ color:#fff; font-weight:600 }
+  .dot{ flex:0 0 7px; height:7px; border-radius:50%; margin-top:6px; background:var(--accent);
+    box-shadow:0 0 10px var(--accent) }
+  .cta{ margin-top:32px; display:flex; align-items:center; gap:18px }
+  button.play{ cursor:pointer; border:0; padding:16px 46px; border-radius:14px; font-size:17px; font-weight:800;
+    letter-spacing:.6px; color:#170c04; background:linear-gradient(180deg,#ffb066,#ff7a2f);
+    box-shadow:0 12px 34px rgba(255,122,47,.4), inset 0 1px 0 rgba(255,255,255,.5);
+    transition:transform .12s, box-shadow .2s; font-family:inherit }
+  button.play:hover{ transform:translateY(-2px); box-shadow:0 18px 46px rgba(255,122,47,.55), inset 0 1px 0 rgba(255,255,255,.6) }
+  button.play:active{ transform:translateY(0) }
+  .hint{ font-size:12.5px; color:rgba(255,255,255,.42) }
+  .badge{ display:inline-flex; align-items:center; gap:7px; font-size:11px; letter-spacing:2px;
+    text-transform:uppercase; color:rgba(255,255,255,.5); margin-bottom:16px }
+  .badge i{ width:7px; height:7px; border-radius:50%; background:#3ad07a; box-shadow:0 0 12px #3ad07a;
+    animation:blink 1.6s infinite }
+  @keyframes blink{ 50%{ opacity:.25 } }
+
+  #loading{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background:#05070b; z-index:30; font-size:13px; letter-spacing:3px; color:rgba(255,255,255,.5);
+    font-family:var(--mono); text-transform:uppercase; transition:opacity .5s }
+  #loading.hide{ opacity:0; pointer-events:none }
+
+  /* damage numbers */
+  #damageLayer{ position:absolute; inset:0; overflow:hidden; }
+  .dmg{ position:absolute; font-family:var(--mono); font-weight:800; font-size:17px; color:#fff;
+    text-shadow:0 2px 8px rgba(0,0,0,.95); will-change:transform,opacity; animation:dmgup .75s ease-out forwards; }
+  .dmg.head{ color:#ff5460; font-size:23px }
+  @keyframes dmgup{
+    0%{ opacity:0; transform:translate(-50%,-50%) scale(.5) }
+    18%{ opacity:1; transform:translate(-50%,-62%) scale(1.12) }
+    100%{ opacity:0; transform:translate(-50%,-150%) scale(.92) } }
+
+  /* damage direction */
+  #hitDir{ position:absolute; left:50%; top:50%; width:380px; height:380px; margin:-190px 0 0 -190px;
+    opacity:0; transition:opacity .3s; will-change:transform; }
+  #hitDir i{ position:absolute; left:50%; top:6px; width:150px; height:30px; margin-left:-75px;
+    border-radius:50% 50% 0 0 / 100% 100% 0 0;
+    background:radial-gradient(ellipse at 50% 100%, rgba(255,60,70,.95), rgba(255,60,70,0) 72%); }
+
+  /* pickups toast */
+  #pickupLayer{ position:absolute; left:50%; bottom:104px; transform:translateX(-50%);
+    display:flex; flex-direction:column-reverse; gap:5px; align-items:center; }
+  .pk{ font-size:13px; font-weight:700; padding:5px 13px; border-radius:9px; letter-spacing:.3px;
+    background:rgba(8,10,14,.82); border:1px solid rgba(255,255,255,.1); animation:pkin .28s ease both; }
+  @keyframes pkin{ from{ opacity:0; transform:translateY(8px) } }
+
+  /* grenades */
+  .nade{ display:flex; align-items:center; gap:6px; margin-top:4px; font-family:var(--mono);
+    font-size:13px; color:rgba(255,255,255,.6); letter-spacing:1px; }
+  .nade b{ color:#8dffaa; font-size:15px; font-weight:800 }
+  .nade.low b{ color:#ff5460 }
+
+  /* settings */
+  .settings{ margin-top:26px; padding-top:22px; border-top:1px solid rgba(255,255,255,.09);
+    display:grid; grid-template-columns:1fr 1fr; gap:16px 28px; text-align:right }
+  .set{ display:flex; flex-direction:column; gap:7px }
+  .set label{ font-size:12px; letter-spacing:1px; color:rgba(255,255,255,.55); text-transform:uppercase }
+  .set .val{ float:left; color:var(--accent); font-family:var(--mono) }
+  input[type=range]{ -webkit-appearance:none; appearance:none; width:100%; height:4px; border-radius:3px;
+    background:rgba(255,255,255,.14); outline:none }
+  input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:16px; height:16px; border-radius:50%;
+    background:linear-gradient(180deg,#ffb066,#ff7a2f); cursor:pointer; box-shadow:0 0 12px rgba(255,122,47,.6) }
+  input[type=range]::-moz-range-thumb{ width:16px; height:16px; border:0; border-radius:50%;
+    background:#ff7a2f; cursor:pointer }
+  .seg{ display:flex; gap:6px }
+  .seg button{ flex:1; cursor:pointer; font-family:inherit; font-size:12px; padding:7px 0; border-radius:8px;
+    background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1); color:rgba(255,255,255,.7) }
+  .seg button.on{ background:rgba(255,122,47,.18); border-color:rgba(255,122,47,.6); color:#fff }
+
+  #fps{ position:absolute; bottom:8px; left:50%; transform:translateX(-50%); font-family:var(--mono);
+    font-size:10px; color:rgba(255,255,255,.22); letter-spacing:1px }
+  #scope{ position:absolute; inset:0; opacity:0; transition:opacity .12s; pointer-events:none;
+    background:radial-gradient(circle at 50% 50%, transparent 0 26vh, rgba(0,0,0,.96) 26.4vh 100%); }
+  #scope.on{ opacity:1 }
+  #scope::before,#scope::after{ content:""; position:absolute; left:50%; top:50%; background:rgba(0,0,0,.85) }
+  #scope::before{ width:2px; height:26vh; transform:translate(-1px,-13vh) }
+  #scope::after{ height:2px; width:26vh; transform:translate(-13vh,-1px) }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+
+  <div class="hud" id="hud">
+    <div id="vignette"></div>
+    <div id="scope"></div>
+
+    <div class="tagline"><b>STREET WAR</b><span>· LIVE</span></div>
+
+    <div class="stats panel">
+      <div class="row">
+        <div class="ico hp">✚</div>
+        <div class="bar"><i id="healthFill"></i></div>
+        <div class="val" id="healthVal">100</div>
+      </div>
+      <div class="row">
+        <div class="ico ap">◈</div>
+        <div class="bar"><i id="armorFill" style="width:0%"></i></div>
+        <div class="val" id="armorVal">0</div>
+      </div>
+      <div class="stars" id="stars"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></div>
+    </div>
+
+    <div class="topright panel">
+      <canvas id="minimap" width="392" height="392"></canvas>
+      <div class="maprow"><span class="w" id="waveLabel">גל 1</span><span class="e" id="enemiesLabel">0 אויבים</span></div>
+    </div>
+
+    <div id="killfeed"></div>
+
+    <div id="crosshair">
+      <b class="u"></b><b class="d"></b><b class="r"></b><b class="l"></b><b class="dot"></b>
+    </div>
+    <div id="hitmarker"></div>
+
+    <div id="banner"><div class="b1" id="bannerTop">OBJECTIVE</div><div class="b2" id="bannerMain"></div></div>
+
+    <div class="ammo">
+      <div class="wname" id="weaponName">AK-47</div>
+      <div class="num" id="ammoNum"><span class="mag" id="ammoMag">30</span><span class="sep">/</span><span class="res" id="ammoRes">180</span></div>
+      <div class="nade" id="nadeRow"><b id="nadeCount">4</b> רימונים (G)</div>
+    </div>
+
+    <div id="weaponBar"></div>
+
+    <div id="damageLayer"></div>
+    <div id="hitDir"><i></i></div>
+    <div id="pickupLayer"></div>
+
+    <div id="vehHud" class="panel">
+      <div class="vn" id="vehName">מכונית</div>
+      <div class="vbar"><i id="vehHealth"></i></div>
+      <div class="spd"><span id="vehSpeed">0</span><small>KM/H</small></div>
+    </div>
+
+    <div id="prompt"><kbd>F</kbd> <span id="promptText">להיכנס לרכב</span></div>
+    <div id="fps">—</div>
+  </div>
+
+  <div class="overlay" id="startScreen">
+    <div class="card">
+      <div class="badge"><i></i>סבב בוטים · גרסה 1.0</div>
+      <h1>מלחמת הרחובות</h1>
+      <div class="sub">עולם תלת-ממד פתוח בסגנון GTA. שמונה כלי נשק, בוטים תוקפניים, מכוניות ומסוקים — כולם על המסך שלך, בלי התקנות.</div>
+      <div class="cols">
+        <div class="keys">
+          <kbd>W A S D</kbd><span>תנועה</span>
+          <kbd>עכבר</kbd><span>הסתכלות / כיוון</span>
+          <kbd>לחיצה שמאלית</kbd><span>ירי</span>
+          <kbd>לחיצה ימנית</kbd><span>כוונת (ADS)</span>
+          <kbd>R</kbd><span>החלפת מחסנית</span>
+          <kbd>1 … 8 / גלגלת</kbd><span>בחירת נשק</span>
+          <kbd>Space</kbd><span>קפיצה · טיפוס במסוק</span>
+          <kbd>Shift</kbd><span>ריצה · ירידה במסוק</span>
+          <kbd>C</kbd><span>כריעה (דיוק)</span>
+          <kbd>F</kbd><span>כניסה/יציאה מרכב</span>
+          <kbd>V</kbd><span>מבט שלישי</span>
+          <kbd>Esc</kbd><span>השהיה</span>
+        </div>
+        <div class="features">
+          <div><span class="dot"></span><span><b>8 כלי נשק</b> — אקדח, תת-מקלע, AK, שוטגאן, צלף, מקלע כבד, מיניגאן ומשגר רקטות.</span></div>
+          <div><span class="dot"></span><span><b>בוטים חכמים</b> — רודפים, יורים, מחפשים מחסה ומתחזקים בגלים.</span></div>
+          <div><span class="dot"></span><span><b>רכבים ומסוקים</b> — נהיגה ארקייד, מסוק עם מיניגאן ורקטות.</span></div>
+          <div><span class="dot"></span><span><b>עולם חי</b> — עיר בלילה, פיצוצים, חביות נפץ ופוסט-פרוססינג.</span></div>
+        </div>
+      </div>
+      <div class="cta">
+        <button class="play" id="startBtn">התחל לשחק</button>
+        <div class="hint">מומלץ באוזניות · נדרש עכבר ומקלדת</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay hide" id="pauseScreen">
+    <div class="card" style="width:min(640px,92vw); text-align:center">
+      <div class="badge" style="justify-content:center">משחק מושהה</div>
+      <h1 style="font-size:46px">הפסקה</h1>
+      <div class="sub" id="pauseStats">—</div>
+      <div class="cta" style="justify-content:center">
+        <button class="play" id="resumeBtn">חזרה למשחק</button>
+      </div>
+      <div class="settings">
+        <div class="set">
+          <label>רגישות עכבר <span class="val" id="sensVal">1.00</span></label>
+          <input type="range" id="sensRange" min="0.3" max="2.5" step="0.05" value="1">
+        </div>
+        <div class="set">
+          <label>עוצמת שמע <span class="val" id="volVal">80</span></label>
+          <input type="range" id="volRange" min="0" max="1" step="0.05" value="0.8">
+        </div>
+        <div class="set" style="grid-column:1 / -1">
+          <label>איכות גרפית</label>
+          <div class="seg" id="qualitySeg">
+            <button data-q="high">גבוהה</button>
+            <button data-q="medium">בינונית</button>
+            <button data-q="low">נמוכה</button>
+          </div>
+        </div>
+      </div>
+      <div class="hint" style="margin-top:16px">לחץ על המסך כדי לתפוס את העכבר מחדש</div>
+    </div>
+  </div>
+
+  <div id="loading">טוען את העיר…</div>
+<script>
+  // Plain (non-module) guard: ES modules cannot load from file://, so say so instead of
+  // hanging on the loading screen.
+  setTimeout(function () {
+    if (window.__game) return;
+    var l = document.getElementById('loading');
+    if (!l) return;
+    if (location.protocol === 'file:') {
+      l.style.letterSpacing = '0';
+      l.style.textTransform = 'none';
+      l.style.fontFamily = 'system-ui, Segoe UI, Arial';
+      l.style.fontSize = '15px';
+      l.style.lineHeight = '1.8';
+      l.style.textAlign = 'center';
+      l.style.whiteSpace = 'pre-line';
+      l.style.direction = 'rtl';
+      l.textContent = 'המשחק צריך להיפתח דרך שרת מקומי ולא כקובץ.\nפתח טרמינל בתיקיית המשחק והרץ:  ./play.sh';
+    }
+  }, 2500);
+</script>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
