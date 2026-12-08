@@ -232,22 +232,17 @@ function fitNode(node, targetLen) {
   return sizer;
 }
 
-// Four spinning wheels for a downloaded body. The pack's wheel nodes carry wild
-// parent scales, so the rig's own wheel is used instead: same size, same spin axis.
-function rigWheels(t, halfW, root) {
-  const wheels = [];
-  for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
-    const w = makeWheel(t.wheelR, t.wheelW);
-    w.position.set(sx * (halfW - 0.12), t.wheelR, (sz * t.base) / 2);
-    root.add(w);
-    wheels.push(w);
-  }
-  return wheels;
-}
-
-function packWheels(srcWheel, t, halfW, root) {
+// Four spinning wheels taken from the downloaded pack, sized and placed against the
+// fitted body so they always sit under the arches instead of floating beside it.
+function packWheels(srcWheel, root, body, t) {
   const wheels = [];
   if (!srcWheel) return wheels;
+  const box = new THREE.Box3().setFromObject(body);
+  const size = box.getSize(new THREE.Vector3());
+  const halfW = size.x / 2;
+  const halfL = size.z / 2;
+  const r = t.wheelR;
+
   srcWheel.updateWorldMatrix(true, false);
   for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
     const holder = new THREE.Group();
@@ -255,16 +250,16 @@ function packWheels(srcWheel, t, halfW, root) {
     mesh.applyMatrix4(srcWheel.matrixWorld);
     holder.add(mesh);
 
-    let box = new THREE.Box3().setFromObject(mesh);
-    const dims = box.getSize(new THREE.Vector3());
-    const k = (t.wheelR * 2) / Math.max(dims.x, dims.y, dims.z, 1e-6);
+    let b = new THREE.Box3().setFromObject(mesh);
+    const d = b.getSize(new THREE.Vector3());
+    const k = (2 * r) / Math.max(d.x, d.y, d.z, 1e-6);
     mesh.scale.multiplyScalar(k);
-    box = new THREE.Box3().setFromObject(mesh);
-    const c = box.getCenter(new THREE.Vector3());
+    b = new THREE.Box3().setFromObject(mesh);
+    const c = b.getCenter(new THREE.Vector3());
     mesh.position.sub(c);
 
     mesh.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    holder.position.set(sx * (halfW - 0.12), t.wheelR, (sz * t.base) / 2);
+    holder.position.set(sx * (halfW - r * 0.34), r, sz * Math.min(halfL * 0.74, t.base / 2));
     root.add(holder);
     wheels.push(holder);
   }
@@ -294,12 +289,21 @@ function dressMaterials(obj, color, opts = {}) {
     const mat = m.clone();
     o.material = mat;
     mat.envMapIntensity = 1.0;
+    mat.userData.hdriScaled = true; // keep the tuned values; the global probe dimming skips them
     const n = (mat.name || '').toLowerCase();
     if (n.includes('body') && opts.paint) {
+      // the pack bakes its own paint colour into the texture; a solid tint plus the
+      // probe reads far better at night than multiplying a dark map by a dark colour
+      mat.map = null;
       mat.color = new THREE.Color(color);
-      mat.roughness = Math.min(mat.roughness ?? 0.5, 0.38);
-      mat.metalness = Math.max(mat.metalness ?? 0, 0.35);
-      if ('clearcoat' in mat) mat.clearcoat = 0.7;
+      mat.roughness = 0.3;
+      mat.metalness = 0.55;
+      mat.envMapIntensity = 1.35;
+      if ('clearcoat' in mat) {
+        mat.clearcoat = 0.8;
+        mat.clearcoatRoughness = 0.12;
+      }
+      mat.needsUpdate = true;
     }
     if (n.includes('glass')) {
       mat.transparent = true;
@@ -329,7 +333,7 @@ function buildPackCar(t, type, color) {
 
   const { hit, tail } = dressMaterials(body, color, { paint: true });
   const halfW = t.W / 2;
-  const wheels = rigWheels(t, halfW, root);
+  const wheels = packWheels(findWheelSource(src), root, body, t);
 
   return {
     root, chassis, wheels, type,
@@ -363,7 +367,7 @@ function buildCopCruiser(t, color) {
   }
 
   const halfW = t.W / 2;
-  const wheels = rigWheels(t, halfW, root);
+  const wheels = packWheels(findWheelSource(body) || findWheelSource(assets.models.carPack), root, body, t);
 
   return {
     root, chassis, wheels, type: 'police',
