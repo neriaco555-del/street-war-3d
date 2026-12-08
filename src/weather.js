@@ -38,6 +38,7 @@ export class Weather {
     const sGeo = new THREE.BufferGeometry();
     this.splashPos = new Float32Array(this.splashCount * 3);
     sGeo.setAttribute('position', new THREE.BufferAttribute(this.splashPos, 3));
+    this.splashGeo = sGeo;
     this.splashes = new THREE.Points(sGeo, new THREE.PointsMaterial({
       color: 0xcfe4ff, size: 0.09, transparent: true, opacity: 0.5, depthWrite: false,
       blending: THREE.AdditiveBlending, toneMapped: false,
@@ -75,6 +76,12 @@ export class Weather {
     setTimeout(() => { this.flashEl.style.opacity = '0'; }, 190);
     const d = Math.random() * 3;
     setTimeout(() => this.game.audio.thunder && this.game.audio.thunder(d), 260 + Math.random() * 900);
+  }
+
+  setDensity(frac) {
+    const n = Math.max(60, Math.round(this.count * Math.max(0, Math.min(1, frac))));
+    this.rain.geometry.setDrawRange(0, n * 2);
+    if (this.splashGeo) this.splashGeo.setDrawRange(0, Math.round(this.splashCount * Math.max(0, Math.min(1, frac))));
   }
 
   update(dt, playerPos) {

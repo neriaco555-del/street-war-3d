@@ -92,3 +92,8 @@ src/audio.js        סינתזת שמע ב-WebAudio (ירי, פיצוצים, מ�
 https://neriaco555-del.github.io/street-war-3d/
 
 To publish your changes: `./deploy.sh "what changed"`
+
+## Quality
+
+Graphics can be set from the pause/settings panel: אוטומטי (auto-detect), מקסימלית, גבוהה, בינונית, נמוכה.
+Each preset changes render resolution, shadow map size, bloom, draw distance/fog, rain density, traffic and pedestrian counts, texture filtering and how many high-poly cars load. The choice is saved in localStorage; `?lowfx=1` forces the lowest preset.

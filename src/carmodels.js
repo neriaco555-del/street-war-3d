@@ -140,7 +140,8 @@ const TYPES = {
 // Ready-made sports car (three.js Ferrari sample, MIT) fitted into the same rig.
 // The GLB is ~360k triangles, so only a couple of them live in the world at once.
 const glbCars = new Set();
-const MAX_GLB_CARS = 2;
+let MAX_GLB_CARS = 2;
+export function setFerrariBudget(n) { MAX_GLB_CARS = Math.max(0, n | 0); }
 function glbBudgetFree() {
   for (const r of glbCars) if (!r.parent && !r.userData.keepAlive) glbCars.delete(r);
   return glbCars.size < MAX_GLB_CARS;

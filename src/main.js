@@ -18,6 +18,8 @@ import { Civilians } from './civilians.js';
 import { Police } from './police.js';
 import { preloadTextures } from './assets.js';
 import { WEAPONS as WEAPONS_REF } from './weapons.js';
+import { PRESETS, QUALITY_ORDER, detectQuality } from './quality.js';
+import { setFerrariBudget } from './carmodels.js';
 
 // Visible error surface: a failed shader or a bad import shows up on screen instead of
 // dying silently in the console.
@@ -392,20 +394,60 @@ game.onWaveCleared = function (wave) {
 
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = { sens: 1, vol: 0.8, quality: 'high' };
+const detected = detectQuality(renderer);
+const DEFAULTS = { sens: 1, vol: 0.8, quality: LOW_FX ? 'low' : detected.q, auto: !LOW_FX };
 let settings = { ...DEFAULTS };
 try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('street-war-settings') || '{}') }; } catch (e) {}
+if (!PRESETS[settings.quality]) settings.quality = DEFAULTS.quality;
+game.quality = { current: settings.quality, gpu: detected.gpu };
 
-const basePixel = Math.min(window.devicePixelRatio, 1.5);
+const dpr = window.devicePixelRatio || 1;
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
 function applyQuality(q) {
-  const low = q === 'low';
-  const high = q === 'high';
-  bloom.enabled = !low;
-  renderer.shadowMap.enabled = !low;
-  sun.castShadow = !low;
-  if (low) sun.shadow.mapSize.set(512, 512);
-  composer.setPixelRatio(low ? 0.7 : high ? basePixel : Math.min(basePixel, 1.0));
-  scene.traverse((o) => { if (o.isMesh && o.material) o.material.needsUpdate = true; });
+  const p = PRESETS[q] || PRESETS.high;
+  const pixel = Math.min(dpr, p.pixel);
+
+  renderer.setPixelRatio(pixel);
+  composer.setPixelRatio(pixel);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  composer.setSize(window.innerWidth, window.innerHeight);
+
+  renderer.shadowMap.enabled = p.shadows > 0;
+  sun.castShadow = p.shadows > 0;
+  if (p.shadows > 0 && sun.shadow.mapSize.x !== p.shadows) {
+    sun.shadow.mapSize.set(p.shadows, p.shadows);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+  bloom.enabled = p.bloom;
+
+  if (scene.fog) scene.fog.density = p.fog;
+  camera.far = p.far;
+  camera.updateProjectionMatrix();
+
+  weather.setDensity(p.rain);
+  vehicles.setTrafficCount(p.traffic);
+  civilians.setCount(p.peds);
+  setFerrariBudget(p.ferraris);
+
+  const aniso = Math.min(p.aniso, maxAniso);
+  const seen = new Set();
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) {
+        const t = m[key];
+        if (t && t.anisotropy !== aniso) { t.anisotropy = aniso; t.needsUpdate = true; }
+      }
+    }
+  });
+
+  game.quality.current = q;
+  if (game.hud && game.hud.setQualityLabel) game.hud.setQualityLabel(PRESETS[q].label);
+  window.__quality = q;
 }
 
 function applySettings(save = true) {
@@ -419,7 +461,14 @@ function applySettings(save = true) {
   document.getElementById('sensVal').textContent = settings.sens.toFixed(2);
   document.getElementById('volVal').textContent = Math.round(settings.vol * 100);
   for (const b of document.getElementById('qualitySeg').children) {
-    b.classList.toggle('on', b.dataset.q === settings.quality);
+    b.classList.toggle('on', b.dataset.q === (settings.auto ? 'auto' : settings.quality));
+  }
+  const qNote = document.getElementById('qualityNote');
+  if (qNote) {
+    const label = PRESETS[settings.quality] ? PRESETS[settings.quality].label : '';
+    qNote.textContent = settings.auto
+      ? `אוטומטי — זוהה ${label.toLowerCase()} (${detected.gpu || 'חומרה לא מזוהה'})`
+      : `${label} — ${detected.gpu || 'חומרה לא מזוהה'}`;
   }
   if (save) try { localStorage.setItem('street-war-settings', JSON.stringify(settings)); } catch (e) {}
 }
@@ -433,7 +482,16 @@ document.getElementById('volRange').addEventListener('input', (e) => {
   applySettings();
 });
 for (const b of document.getElementById('qualitySeg').children) {
-  b.addEventListener('click', () => { settings.quality = b.dataset.q; applySettings(); });
+  b.addEventListener('click', () => {
+    if (b.dataset.q === 'auto') {
+      settings.quality = detectQuality(renderer).q;
+      settings.auto = true;
+    } else {
+      settings.quality = b.dataset.q;
+      settings.auto = false;
+    }
+    applySettings();
+  });
 }
 
 // ---------------------------------------------------------------- start / pause
@@ -491,6 +549,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(w, h);
   composer.setSize(w, h);
   bloom.setSize(w, h);
+  applyQuality(settings.quality);
 });
 
 // ---------------------------------------------------------------- loop

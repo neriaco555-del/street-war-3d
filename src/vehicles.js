@@ -568,6 +568,23 @@ export class Vehicles {
     }
   }
 
+  setTrafficCount(n) {
+    const traffic = this.list.filter((v) => v.auto && !v.dead);
+    if (traffic.length < n) {
+      this.spawnTraffic(n - traffic.length);
+      return;
+    }
+    for (const v of traffic.slice(n)) {
+      const i = this.list.indexOf(v);
+      if (i >= 0) this.list.splice(i, 1);
+      if (v.root.parent) v.root.parent.remove(v.root);
+      v.root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.geometry && o.geometry.dispose && o.geometry.dispose();
+      });
+    }
+  }
+
   update(dt) {
     for (const v of this.list) v.update(dt, this.game);
   }

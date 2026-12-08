@@ -67,6 +67,24 @@ export class Civilians {
     }
   }
 
+  setCount(n) {
+    if (this.list.length < n) {
+      const need = n - this.list.length;
+      for (let i = 0; i < need; i++) {
+        this.spawn(1);
+      }
+      return;
+    }
+    for (const c of this.list.slice(n)) {
+      if (c.root.parent) c.root.parent.remove(c.root);
+      c.root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.geometry && o.geometry.dispose && o.geometry.dispose();
+      });
+    }
+    this.list.length = n;
+  }
+
   _pickTarget(c) {
     const w = this.game.world;
     for (let i = 0; i < 8; i++) {

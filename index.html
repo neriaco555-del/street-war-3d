@@ -239,6 +239,7 @@
   #scope::before,#scope::after{ content:""; position:absolute; left:50%; top:50%; background:rgba(0,0,0,.85) }
   #scope::before{ width:2px; height:26vh; transform:translate(-1px,-13vh) }
   #scope::after{ height:2px; width:26vh; transform:translate(-13vh,-1px) }
+.qnote{margin-top:6px;font-size:11px;opacity:.62;letter-spacing:.2px}
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
@@ -358,10 +359,13 @@
         <div class="set" style="grid-column:1 / -1">
           <label>איכות גרפית</label>
           <div class="seg" id="qualitySeg">
+            <button data-q="auto">אוטומטי</button>
+            <button data-q="ultra">מקסימלית</button>
             <button data-q="high">גבוהה</button>
             <button data-q="medium">בינונית</button>
             <button data-q="low">נמוכה</button>
           </div>
+          <div class="qnote" id="qualityNote"></div>
         </div>
       </div>
       <div class="hint" style="margin-top:16px">לחץ על המסך כדי לתפוס את העכבר מחדש</div>
