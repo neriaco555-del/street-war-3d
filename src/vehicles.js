@@ -22,13 +22,19 @@ function wheel() {
   return g;
 }
 
+const TRAFFIC_TYPES = [
+  ['sedan', 22], ['compact', 14], ['hatchback', 12], ['wagon', 10], ['coupe', 8],
+  ['suv', 13], ['offroad', 6], ['pickup', 6], ['van', 6], ['sports', 3],
+];
+
 function pickCarType() {
-  const r = Math.random();
-  if (r < 0.42) return 'sedan';
-  if (r < 0.62) return 'suv';
-  if (r < 0.77) return 'sports';
-  if (r < 0.88) return 'van';
-  return 'police';
+  const total = TRAFFIC_TYPES.reduce((a, [, w]) => a + w, 0);
+  let r = Math.random() * total;
+  for (const [type, w] of TRAFFIC_TYPES) {
+    r -= w;
+    if (r <= 0) return type;
+  }
+  return 'sedan';
 }
 
 export class Car {

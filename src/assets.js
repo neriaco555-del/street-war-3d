@@ -72,6 +72,8 @@ async function loadModels() {
     ['cityTrees', './assets/models/city_trees.glb'],
     ['buildingsA', './assets/models/buildings_a.glb'],
     ['buildingsB', './assets/models/buildings_b.glb'],
+    ['buildingsC', './assets/models/buildings_c.glb'],
+    ['parkBench', './assets/models/park_bench.glb'],
   ];
   await Promise.allSettled(jobs.map(async ([key, url]) => {
     try {

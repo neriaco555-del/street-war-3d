@@ -254,6 +254,7 @@ export class World {
     this._prepareBuildings();
     this._city();
     this._plantTrees();
+    this._benches();
     this._props();
   }
 
@@ -743,12 +744,17 @@ export class World {
   // Downloaded Sketchfab buildings (CC BY) are used in place of the plain boxes where
   // one fits the block; the box stays as the collision shape either way.
   _prepareBuildings() {
-    const roots = [assets.models.buildingsA, assets.models.buildingsB].filter(Boolean);
+    const roots = [assets.models.buildingsA, assets.models.buildingsB, assets.models.buildingsC].filter(Boolean);
     const list = [];
     for (const root of roots) {
       root.updateMatrixWorld(true);
+      // every pack nests its parts differently: take whichever node holds the most children
       let host = root;
-      root.traverse((o) => { if (/GLTF_SceneRootNode/i.test(o.name || '')) host = o; });
+      let best = -1;
+      root.traverse((o) => {
+        const n = o.children.filter((c) => c.isMesh || c.children.length).length;
+        if (o !== root && n > best) { best = n; host = o; }
+      });
       for (const child of host.children) {
         let tris = 0;
         let meshes = 0;
@@ -795,6 +801,42 @@ export class World {
       if (o.material) o.material.envMapIntensity = 0.8;
     });
     return holder;
+  }
+
+  _benches() {
+    const src = assets.models.parkBench;
+    const spots = [];
+    for (const b of this.parkBlocks) {
+      for (let i = 0; i < 3; i++) {
+        const x = b.cx + (Math.random() - 0.5) * (b.size - 8);
+        const z = b.cz + (Math.random() - 0.5) * (b.size - 8);
+        spots.push([x, z, Math.random() * Math.PI * 2]);
+      }
+    }
+    if (!src) return;
+    src.updateWorldMatrix(true);
+    let host = src;
+    src.traverse((o) => { if (/GLTF_SceneRootNode/i.test(o.name || '')) host = o; });
+    const part = host.children[0] || src;
+    const box = new THREE.Box3().setFromObject(part);
+    const size = box.getSize(new THREE.Vector3());
+    const k = 1.8 / Math.max(size.z, size.x, 0.01);
+    const minY = box.min.y;
+    for (const [x, z, rot] of spots) {
+      const holder = new THREE.Group();
+      const clone = part.clone(true);
+      clone.scale.setScalar(k);
+      clone.position.y = -minY * k;
+      clone.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      holder.add(clone);
+      holder.position.set(x, 0.32, z);
+      holder.rotation.y = rot;
+      this.scene.add(holder);
+      this.colliders.push({
+        box: new THREE.Box3(new THREE.Vector3(x - 1, 0.32, z - 1), new THREE.Vector3(x + 1, 0.9, z + 1)),
+        kind: 'bench',
+      });
+    }
   }
 
   _plantTrees() {

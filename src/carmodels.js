@@ -129,6 +129,39 @@ const TYPES = {
     hp: 470, maxSpeed: 23, name: 'ואן',
     mass: 2350, maxForce: 8200, topSpeed: 37, drag: 0.66, a: 1.5, b: 1.6,
   },
+  compact: {
+    L: 4.02, W: 1.78, wheelR: 0.31, wheelW: 0.22, base: 2.5, belt: 0.94, roofY: 1.5,
+    hp: 240, maxSpeed: 29, name: 'קומפקט',
+    mass: 1150, maxForce: 6200, topSpeed: 41, drag: 0.4, a: 1.2, b: 1.3,
+  },
+  coupe: {
+    L: 4.45, W: 1.86, wheelR: 0.33, wheelW: 0.26, base: 2.7, belt: 0.9, roofY: 1.32,
+    hp: 300, maxSpeed: 35, name: 'קופה',
+    mass: 1350, maxForce: 9800, topSpeed: 52, drag: 0.36, a: 1.22, b: 1.28,
+  },
+  hatchback: {
+    L: 4.05, W: 1.8, wheelR: 0.32, wheelW: 0.23, base: 2.55, belt: 0.96, roofY: 1.52,
+    hp: 250, maxSpeed: 28, name: 'הצ\'בק',
+    mass: 1250, maxForce: 6400, topSpeed: 42, drag: 0.42, a: 1.2, b: 1.3,
+  },
+  offroad: {
+    L: 4.62, W: 2.0, wheelR: 0.44, wheelW: 0.31, base: 2.8, belt: 1.2, roofY: 1.95,
+    cabinFront: 0.24, cabinRear: -0.42, cabinFrontTop: 0.14, cabinRearTop: -0.38,
+    hp: 400, maxSpeed: 26, name: 'שטח',
+    mass: 2050, maxForce: 10200, topSpeed: 40, drag: 0.62, a: 1.36, b: 1.5,
+  },
+  pickup: {
+    L: 5.3, W: 2.05, wheelR: 0.42, wheelW: 0.3, base: 3.3, belt: 1.16, roofY: 1.85,
+    cabinFront: 0.24, cabinRear: -0.44, cabinFrontTop: 0.15, cabinRearTop: -0.4,
+    hp: 420, maxSpeed: 27, name: 'טנדר',
+    mass: 2250, maxForce: 10800, topSpeed: 44, drag: 0.6, a: 1.4, b: 1.55,
+  },
+  wagon: {
+    L: 4.8, W: 1.86, wheelR: 0.33, wheelW: 0.24, base: 2.85, belt: 0.98, roofY: 1.5,
+    cabinFront: 0.22, cabinRear: -0.34, cabinFrontTop: 0.08, cabinRearTop: -0.26,
+    hp: 320, maxSpeed: 31, name: 'סטיישן',
+    mass: 1550, maxForce: 7600, topSpeed: 46, drag: 0.44, a: 1.28, b: 1.4,
+  },
   police: {
     L: 4.56, W: 1.88, wheelR: 0.34, wheelW: 0.25, base: 2.72, belt: 0.98, roofY: 1.47,
     cabinFront: 0.21, cabinRear: -0.3, cabinFrontTop: 0.06, cabinRearTop: -0.2,
@@ -316,7 +349,11 @@ function dressMaterials(obj, color, opts = {}) {
   return { hit, tail };
 }
 
-const PACK_BODIES = { sedan: 'Sedan_Body', sports: 'Sport_body', suv: 'SUV_Body', van: 'minivan_body' };
+const PACK_BODIES = {
+  sedan: 'Sedan_Body', sports: 'Sport_body', suv: 'SUV_Body', van: 'minivan_body',
+  compact: 'Compact_Body', coupe: 'Coupe_Body', hatchback: 'Hatchback_Body',
+  offroad: 'Offroad_Body', pickup: 'Pickup_Body', wagon: 'Wagon_Body',
+};
 
 function buildPackCar(t, type, color) {
   const src = assets.models.carPack;
