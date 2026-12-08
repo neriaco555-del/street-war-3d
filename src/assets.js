@@ -62,6 +62,28 @@ async function loadModels() {
   } catch (e) {
     console.warn('Ferrari model failed to load, falling back to the procedural sports car.', e);
   }
+
+  // Downloaded Sketchfab models (CC-BY). Each one is optional: a failure just leaves
+  // the procedural builder in charge.
+  const plain = new GLTFLoader();
+  const jobs = [
+    ['carPack', './assets/models/car_pack.glb'],
+    ['copCar', './assets/models/cop_cruiser.glb'],
+  ];
+  await Promise.allSettled(jobs.map(async ([key, url]) => {
+    try {
+      const gltf = await plain.loadAsync(url);
+      gltf.scene.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      assets.models[key] = gltf.scene;
+    } catch (e) {
+      console.warn(`${key} model failed to load`, e);
+    }
+  }));
 }
 
 export async function preloadTextures() {

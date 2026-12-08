@@ -188,9 +188,204 @@ function buildFerrari(t) {
   };
 }
 
+// Downloaded Sketchfab bodies (CC-BY 4.0). One GLB holds ten car bodies plus wheels:
+// sedan / sport / SUV / minivan, 3-5k triangles each, with their own PBR textures.
+//
+// Fits a downloaded node into the rig: the source sits under a chain of scaled parents,
+// so that chain is carried over as a raw matrix (decomposing it drops the shear and
+// stretches the model), then the whole thing is scaled to the rig's length.
+function fitNode(node, targetLen) {
+  node.updateWorldMatrix(true, false);
+  const clone = node.clone(true);
+
+  const carry = new THREE.Group();
+  carry.matrixAutoUpdate = false;
+  if (node.parent) carry.matrix.copy(node.parent.matrixWorld);
+  carry.add(clone);
+
+  // rotation lives inside the sizer so the per-axis fit below maps to the right axes
+  const rotator = new THREE.Group();
+  rotator.add(carry);
+  const sizer = new THREE.Group();
+  sizer.add(rotator);
+
+  let box = new THREE.Box3().setFromObject(sizer);
+  let size = box.getSize(new THREE.Vector3());
+  if (size.x > size.z) {
+    rotator.rotation.y = Math.PI / 2;
+    box = new THREE.Box3().setFromObject(sizer);
+    size = box.getSize(new THREE.Vector3());
+  }
+  // fit each axis to the rig: some bodies in the pack carry a non-uniform parent
+  // scale, and a uniform factor would leave them stretched.
+  const target = typeof targetLen === 'object' ? targetLen : { L: targetLen };
+  sizer.scale.set(
+    (target.W || size.x * (target.L / size.z)) / Math.max(size.x, 1e-6),
+    (target.H || size.y * (target.L / size.z)) / Math.max(size.y, 1e-6),
+    target.L / Math.max(size.z, 1e-6)
+  );
+  sizer.updateMatrixWorld(true);
+
+  box = new THREE.Box3().setFromObject(sizer);
+  const c = box.getCenter(new THREE.Vector3());
+  sizer.position.set(-c.x, -box.min.y, -c.z);
+  return sizer;
+}
+
+// Four spinning wheels for a downloaded body. The pack's wheel nodes carry wild
+// parent scales, so the rig's own wheel is used instead: same size, same spin axis.
+function rigWheels(t, halfW, root) {
+  const wheels = [];
+  for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+    const w = makeWheel(t.wheelR, t.wheelW);
+    w.position.set(sx * (halfW - 0.12), t.wheelR, (sz * t.base) / 2);
+    root.add(w);
+    wheels.push(w);
+  }
+  return wheels;
+}
+
+function packWheels(srcWheel, t, halfW, root) {
+  const wheels = [];
+  if (!srcWheel) return wheels;
+  srcWheel.updateWorldMatrix(true, false);
+  for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+    const holder = new THREE.Group();
+    const mesh = srcWheel.clone(true);
+    mesh.applyMatrix4(srcWheel.matrixWorld);
+    holder.add(mesh);
+
+    let box = new THREE.Box3().setFromObject(mesh);
+    const dims = box.getSize(new THREE.Vector3());
+    const k = (t.wheelR * 2) / Math.max(dims.x, dims.y, dims.z, 1e-6);
+    mesh.scale.multiplyScalar(k);
+    box = new THREE.Box3().setFromObject(mesh);
+    const c = box.getCenter(new THREE.Vector3());
+    mesh.position.sub(c);
+
+    mesh.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    holder.position.set(sx * (halfW - 0.12), t.wheelR, (sz * t.base) / 2);
+    root.add(holder);
+    wheels.push(holder);
+  }
+  return wheels;
+}
+
+function findWheelSource(scope) {
+  let found = null;
+  (scope || assets.models.carPack).traverse((o) => {
+    if (found || !o.name) return;
+    if (/^Wheel/i.test(o.name) && (o.isMesh || o.children.some((k) => k.isMesh))) found = o;
+  });
+  return found;
+}
+
+function dressMaterials(obj, color, opts = {}) {
+  let hit = null;
+  let tail = null;
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    if (!hit || o.geometry.attributes.position.count > hit.geometry.attributes.position.count) hit = o;
+    const m = o.material;
+    if (!m) return;
+    // clones share materials with the source GLB, so fork before tinting
+    const mat = m.clone();
+    o.material = mat;
+    mat.envMapIntensity = 1.0;
+    const n = (mat.name || '').toLowerCase();
+    if (n.includes('body') && opts.paint) {
+      mat.color = new THREE.Color(color);
+      mat.roughness = Math.min(mat.roughness ?? 0.5, 0.38);
+      mat.metalness = Math.max(mat.metalness ?? 0, 0.35);
+      if ('clearcoat' in mat) mat.clearcoat = 0.7;
+    }
+    if (n.includes('glass')) {
+      mat.transparent = true;
+      mat.opacity = 0.55;
+      mat.roughness = 0.06;
+      mat.depthWrite = false;
+    }
+    if (n.includes('optic')) tail = mat;
+  });
+  return { hit, tail };
+}
+
+const PACK_BODIES = { sedan: 'Sedan_Body', sports: 'Sport_body', suv: 'SUV_Body', van: 'minivan_body' };
+
+function buildPackCar(t, type, color) {
+  const src = assets.models.carPack;
+  const bodyName = PACK_BODIES[type];
+  if (!src || !bodyName) return null;
+  const node = src.getObjectByName(bodyName);
+  if (!node) return null;
+
+  const root = new THREE.Group();
+  const chassis = new THREE.Group();
+  root.add(chassis);
+  const body = fitNode(node, { L: t.L, W: t.W, H: t.roofY });
+  chassis.add(body);
+
+  const { hit, tail } = dressMaterials(body, color, { paint: true });
+  const halfW = t.W / 2;
+  const wheels = rigWheels(t, halfW, root);
+
+  return {
+    root, chassis, wheels, type,
+    lights: { head: null, tail, bar: null },
+    stats: t,
+    hitMesh: hit,
+    halfExtents: new THREE.Vector3(halfW, t.roofY + 0.2, t.L / 2),
+    glb: true,
+  };
+}
+
+function buildCopCruiser(t, color) {
+  const src = assets.models.copCar;
+  if (!src) return null;
+  const root = new THREE.Group();
+  const chassis = new THREE.Group();
+  root.add(chassis);
+  const body = fitNode(src, { L: t.L, W: t.W, H: t.roofY });
+  chassis.add(body);
+
+  const { hit, tail } = dressMaterials(body, color, { paint: false });
+
+  // roof light bar, since the downloaded cruiser ships without one
+  const barR = new THREE.MeshStandardMaterial({ color: 0x25040a, emissive: 0xff2a34, emissiveIntensity: 1.6 });
+  const barB = new THREE.MeshStandardMaterial({ color: 0x04102a, emissive: 0x2f7bff, emissiveIntensity: 1.6 });
+  const roofY = new THREE.Box3().setFromObject(body).max.y;
+  for (const [sx, mat] of [[-0.34, barR], [0.34, barB]]) {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.14, 0.26), mat);
+    lamp.position.set(sx, roofY + 0.1, -0.1);
+    chassis.add(lamp);
+  }
+
+  const halfW = t.W / 2;
+  const wheels = rigWheels(t, halfW, root);
+
+  return {
+    root, chassis, wheels, type: 'police',
+    lights: { head: null, tail, bar: { red: barR, blue: barB } },
+    stats: t,
+    hitMesh: hit,
+    halfExtents: new THREE.Vector3(halfW, t.roofY + 0.2, t.L / 2),
+    glb: true,
+  };
+}
+
 export function buildCarModel(type, color) {
   const t = TYPES[type] || TYPES.sedan;
+  if (type === 'police' && assets.models.copCar) {
+    const cop = buildCopCruiser(t, color);
+    if (cop) return cop;
+  }
   if (type === 'sports' && assets.models.ferrari && glbBudgetFree()) return buildFerrari(t);
+  if (assets.models.carPack) {
+    const pack = buildPackCar(t, type, color);
+    if (pack) return pack;
+  }
   const { L, W } = t;
   const belt = t.belt;
   const halfL = L / 2;
