@@ -246,11 +246,14 @@ export class World {
     this.dynamic = [];        // objects with update(dt)
     this.lamps = [];
     this.builders = [];
+    this.treeSpots = [];
 
     this._materials();
     this._sky();
     this._ground();
+    this._prepareBuildings();
     this._city();
+    this._plantTrees();
     this._props();
   }
 
@@ -560,14 +563,21 @@ export class World {
         if (Math.hypot(px, pz) < 40) h = Math.max(h, 18);
         h = Math.round(h / 4) * 4;
 
-        const mat = this.mat.facades[(Math.random() * this.mat.facades.length) | 0];
-        const mesh = new THREE.Mesh(blockGeo, mat);
-        mesh.scale.set(w, h, d);
-        mesh.position.set(px, sidewalkH + h / 2, pz);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.scene.add(mesh);
-        this.targets.push(mesh);
+        const downloaded = Math.random() < 0.65 ? this._downloadBuilding(w, h, d) : null;
+        if (downloaded) {
+          downloaded.position.set(px, sidewalkH, pz);
+          this.scene.add(downloaded);
+          downloaded.traverse((o) => { if (o.isMesh) this.targets.push(o); });
+        } else {
+          const mat = this.mat.facades[(Math.random() * this.mat.facades.length) | 0];
+          const mesh = new THREE.Mesh(blockGeo, mat);
+          mesh.scale.set(w, h, d);
+          mesh.position.set(px, sidewalkH + h / 2, pz);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          this.scene.add(mesh);
+          this.targets.push(mesh);
+        }
 
         // roof
         const roof = new THREE.Mesh(blockGeo, this.mat.roof);
@@ -655,7 +665,7 @@ export class World {
       for (let i = 0; i < trees; i++) {
         const tx = b.cx + (Math.random() - 0.5) * (b.size - 6);
         const tz = b.cz + (Math.random() - 0.5) * (b.size - 6);
-        this._tree(tx, tz);
+        this.treeSpots.push([tx, tz]);
       }
       // low wall around the park with gaps
       const wallH = 0.9;
@@ -726,6 +736,131 @@ export class World {
       const bx = new THREE.Box3().setFromObject(planter);
       this.colliders.push({ box: bx, kind: 'prop' });
     }
+  }
+
+  // Planted once all parks are laid out: downloaded trees render as instanced meshes
+  // (one draw call per tree part), with the procedural tree as the fallback.
+  // Downloaded Sketchfab buildings (CC BY) are used in place of the plain boxes where
+  // one fits the block; the box stays as the collision shape either way.
+  _prepareBuildings() {
+    const roots = [assets.models.buildingsA, assets.models.buildingsB].filter(Boolean);
+    const list = [];
+    for (const root of roots) {
+      root.updateMatrixWorld(true);
+      let host = root;
+      root.traverse((o) => { if (/GLTF_SceneRootNode/i.test(o.name || '')) host = o; });
+      for (const child of host.children) {
+        let tris = 0;
+        let meshes = 0;
+        child.traverse((m) => {
+          if (!m.isMesh) return;
+          meshes++;
+          const idx = m.geometry.index;
+          tris += (idx ? idx.count : m.geometry.attributes.position.count) / 3;
+        });
+        if (!meshes || tris < 8 || tris > 8000) continue;
+        if (/ground|floor|plane/i.test(child.name || '')) continue;
+        const box = new THREE.Box3().setFromObject(child);
+        const size = box.getSize(new THREE.Vector3());
+        if (size.y < 0.3 || size.x < 0.1 || size.z < 0.1) continue;
+        list.push({ node: child, size, minY: box.min.y, tris });
+      }
+    }
+    this.buildingVariants = list;
+  }
+
+  _downloadBuilding(w, h, d) {
+    const variants = this.buildingVariants;
+    if (!variants || !variants.length) return null;
+    const v = variants[(Math.random() * variants.length) | 0];
+    // turn the model when its long side would fit the footprint better that way
+    const aspect = w / d;
+    const modelAspect = v.size.x / v.size.z;
+    const swap = Math.abs(Math.log(aspect / modelAspect)) > Math.abs(Math.log(aspect * modelAspect));
+    const sx = (swap ? w / v.size.z : w / v.size.x) * 0.98;
+    const sz = (swap ? d / v.size.x : d / v.size.z) * 0.98;
+    const sy = h / v.size.y;
+
+    const holder = new THREE.Group();
+    holder.userData.downloaded = true;
+    const clone = v.node.clone(true);
+    holder.add(clone);
+    holder.rotation.y = swap ? Math.PI / 2 : 0;
+    holder.scale.set(sx, sy, sz);
+    clone.position.y -= v.minY;
+    holder.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      if (o.material) o.material.envMapIntensity = 0.8;
+    });
+    return holder;
+  }
+
+  _plantTrees() {
+    const src = assets.models.cityTrees;
+    if (!src || !this.treeSpots.length) {
+      for (const [x, z] of this.treeSpots) this._tree(x, z);
+      return;
+    }
+    src.updateMatrixWorld(true);
+    const variants = [];
+    src.traverse((o) => {
+      if (!o.name || !/^Tree/i.test(o.name)) return;
+      if (!o.children.some((k) => k.isMesh)) return;
+      if (variants.some((v) => v.node === o)) return;
+      variants.push({ node: o });
+    });
+    if (!variants.length) {
+      for (const [x, z] of this.treeSpots) this._tree(x, z);
+      return;
+    }
+    for (const v of variants) {
+      const box = new THREE.Box3().setFromObject(v.node);
+      const size = box.getSize(new THREE.Vector3());
+      v.height = Math.max(size.y, 0.01);
+      v.minY = box.min.y;
+      const inv = new THREE.Matrix4().copy(v.node.matrixWorld).invert();
+      v.parts = [];
+      v.node.traverse((o) => {
+        if (!o.isMesh) return;
+        v.parts.push({ geo: o.geometry, mat: o.material, rel: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld) });
+      });
+    }
+
+    const buckets = variants.map(() => []);
+    for (const spot of this.treeSpots) buckets[(Math.random() * variants.length) | 0].push(spot);
+
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
+    variants.forEach((v, vi) => {
+      const spots = buckets[vi];
+      if (!spots.length) return;
+      for (const part of v.parts) {
+        const inst = new THREE.InstancedMesh(part.geo, part.mat, spots.length);
+        inst.castShadow = true;
+        inst.receiveShadow = true;
+        spots.forEach(([x, z], i) => {
+          const h = 5.4 + Math.random() * 4.2;
+          const k = h / v.height;
+          pos.set(x, -v.minY * k, z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI * 2);
+          scl.setScalar(k);
+          m.compose(pos, q, scl).multiply(part.rel);
+          inst.setMatrixAt(i, m);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        this.scene.add(inst);
+      }
+      for (const [x, z] of spots) {
+        this.colliders.push({
+          box: new THREE.Box3(new THREE.Vector3(x - 0.4, 0, z - 0.4), new THREE.Vector3(x + 0.4, 6, z + 0.4)),
+          kind: 'tree',
+        });
+      }
+    });
   }
 
   _tree(x, z) {

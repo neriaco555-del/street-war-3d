@@ -69,6 +69,9 @@ async function loadModels() {
   const jobs = [
     ['carPack', './assets/models/car_pack.glb'],
     ['copCar', './assets/models/cop_cruiser.glb'],
+    ['cityTrees', './assets/models/city_trees.glb'],
+    ['buildingsA', './assets/models/buildings_a.glb'],
+    ['buildingsB', './assets/models/buildings_b.glb'],
   ];
   await Promise.allSettled(jobs.map(async ([key, url]) => {
     try {
